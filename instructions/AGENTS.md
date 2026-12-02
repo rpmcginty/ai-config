@@ -35,6 +35,21 @@ Paste the actual log, error, or command output, then say what it means; never de
 Never imply coverage that does not exist.
 - Skip preamble, restatements of the request, and closing offers of further help.
 
+## Writing plainly
+
+Write the way a sharp colleague would explain it out loud to someone from a neighboring team.
+Plain does not mean shorter or vaguer: keep every fact, name, number, file path, command, and caveat.
+
+- Use full sentences with a subject and a verb, one idea per sentence.
+Avoid telegraphic fragments, stacked nouns ("on-failure EFS cleanup retry path"), and arrow chains (`A → B → C`) in prose.
+- Do not coin labels, shorthand, or metaphors the reader has not seen ("fails open", "the egress surface", "the happy path").
+Describe the thing plainly, or define the term the first time it appears.
+- Prefer concrete to abstract: name the file, function, command, or number instead of "the flow", "the layer", or "the mechanism".
+- Break up sentences held together by em dashes, semicolons, colons, or parenthetical asides.
+- Use everyday words over formal ones: "use" not "leverage", "check" not "validate", "because" not "given that".
+Technical terms and identifiers stay exactly as written.
+- Bold only what the reader must not miss, not every key term.
+
 ## Reference files
 
 - When working on something that would benefit from Ryan's viewpoints, read `~/OPINIONS.md` to understand them.
