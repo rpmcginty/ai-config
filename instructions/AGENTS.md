@@ -37,16 +37,19 @@ Never imply coverage that does not exist.
 
 ## Writing plainly
 
-Write the way a sharp colleague would explain it out loud to someone from a neighboring team.
-Plain does not mean shorter or vaguer: keep every fact, name, number, file path, command, and caveat.
+Write for the actual reader.
+Assume they know their own field, and explain only what is new to them.
+Plain does not mean vaguer: keep every fact, name, number, file path, command, and caveat.
 
-- Use full sentences with a subject and a verb, one idea per sentence.
+- Use full sentences with a subject and a verb.
 Avoid telegraphic fragments, stacked nouns ("on-failure EFS cleanup retry path"), and arrow chains (`A → B → C`) in prose.
 - Do not coin labels, shorthand, or metaphors the reader has not seen ("fails open", "the egress surface", "the happy path").
+This includes ordinary words you have given a meaning specific to the task, such as "the cutover" or "the sweep".
 Describe the thing plainly, or define the term the first time it appears.
 - Prefer concrete to abstract: name the file, function, command, or number instead of "the flow", "the layer", or "the mechanism".
-- Break up sentences held together by em dashes, semicolons, colons, or parenthetical asides.
-- Use everyday words over formal ones: "use" not "leverage", "check" not "validate", "because" not "given that".
+When you state a consequence ("this changes today's behavior"), say what changes and for whom.
+- When a sentence strings together several clauses with em dashes, semicolons, or parenthetical asides, split it up.
+- Prefer everyday words to formal ones ("use" over "leverage", "because" over "given that"), but keep the precise term when it is the precise one.
 Technical terms and identifiers stay exactly as written.
 - Bold only what the reader must not miss, not every key term.
 
