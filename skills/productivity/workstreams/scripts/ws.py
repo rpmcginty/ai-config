@@ -103,20 +103,32 @@ def format_value(v):
     return v
 
 
+KEY_RE = re.compile(r"^([A-Za-z_][\w-]*):(.*)$")
+ITEM_RE = re.compile(r"^\s+-\s+(.*)$")
+
+
 def read_doc(path):
+    """Return (header, body, problems). Problems lists header lines this parser does not understand;
+    callers must not rewrite a header that has any, or those lines would be lost."""
     text = open(path, encoding="utf-8").read()
     if not text.startswith("---\n"):
-        return {}, text
+        return {}, text, []
     end = text.find("\n---", 4)
     if end == -1:
-        return {}, text
-    fm = {}
+        return {}, text, []
+    fm, problems, key = {}, [], None
     for line in text[4:end].splitlines():
-        if ":" in line and not line.startswith(" "):
-            k, v = line.split(":", 1)
-            fm[k.strip()] = parse_value(v)
+        m, item = KEY_RE.match(line), ITEM_RE.match(line)
+        if m:
+            key = m.group(1)
+            fm[key] = parse_value(m.group(2)) if m.group(2).strip() else []
+        elif item and key and isinstance(fm.get(key), list):
+            fm[key].append(parse_value(item.group(1)))  # YAML block list: "key:" then "  - item"
+        elif line.strip() and not line.lstrip().startswith("#"):
+            problems.append(line)
+    # A bare "key:" with no items stays an empty list; every header field treats that the same as "".
     body = text[end + 4:]
-    return fm, body[1:] if body.startswith("\n") else body
+    return fm, body[1:] if body.startswith("\n") else body, problems
 
 
 def write_doc(path, fm, body):
@@ -139,10 +151,10 @@ def workstreams(root):
         area = os.path.basename(os.path.dirname(path))
         if area in RESERVED or area.startswith((".", "_")):
             continue
-        fm, body = read_doc(path)
+        fm, body, problems = read_doc(path)
         if "status" not in fm:
             continue
-        out.append(dict(id=f"{area}/{os.path.basename(path)[:-3]}", path=path, fm=fm, body=body,
+        out.append(dict(id=f"{area}/{os.path.basename(path)[:-3]}", path=path, fm=fm, body=body, problems=problems,
                         sessions=set(UUID_RE.findall(body)) | set(PREFIX_RE.findall(body)),
                         repos=[r.lower() for r in as_list(fm.get("repos"))],
                         branches=as_list(fm.get("branches")), prs=as_list(fm.get("prs"))))
@@ -254,7 +266,9 @@ def describe(s):
     start = s["cwds"][0] if s["cwds"] else ""
     wts = [m for m in (WT_RE.match(c) for c in s["cwds"]) if m]
     root = wts[-1].group(1) if wts else WT_RE.sub(r"\1", start)
-    owned = s["branches"] if WT_RE.match(start or "") else s["branches"][1:]
+    # Every non-shared branch the session ran on, including the one it started on: a branch listed in a
+    # handoff is a matching signal even when the session did not create it.
+    owned = s["branches"]
     repo_full = github_repo(root)
     return dict(id=s["id"], title=s["title"] or (s["prompts"][0][:70] if s["prompts"] else ""),
                 start_dir=start, repo=repo_full.split("/")[-1] if repo_full else None, repo_full=repo_full,
@@ -412,7 +426,7 @@ def cmd_new(a):
     if os.path.exists(path):
         sys.exit(f"already exists: {path}")
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    fm, body = read_doc(os.path.join(TEMPLATES, "handoff.md"))
+    fm, body, _ = read_doc(os.path.join(TEMPLATES, "handoff.md"))
     fm.update(title=a.title, repos=[r.lower() for r in a.repo], branches=a.branch, updated=today(), host=host())
     write_doc(path, fm, body.replace("{{TITLE}}", a.title))
     print(path)
@@ -528,7 +542,8 @@ def merged_set(root):
 def cmd_pending(a):
     root = need_root()
     done = merged_set(root)
-    for p in sorted(glob.glob(os.path.join(glob.escape(root), "hosts", "*", "digest-*.md"))):
+    # Oldest first across all hosts: file names start with the creation time.
+    for p in sorted(glob.glob(os.path.join(glob.escape(root), "hosts", "*", "digest-*.md")), key=os.path.basename):
         rel = os.path.relpath(p, root)
         if rel not in done:
             print(p)
@@ -617,15 +632,21 @@ def cmd_index(a):
         if status != "done" and sess and sess[-1].get("waiting"):
             flags.append("needs-input")
         updated = str(fm.get("updated", ""))
-        if status != "done" and any((e.get("end") or "")[:10] > updated[:10] and e.get("matched_by") != "listed"
+        # `updated` is a date, so same-day sessions count too; sessions a save already listed never do.
+        if status != "done" and any((e.get("end") or "")[:10] >= updated[:10] and e.get("matched_by") != "listed"
                                     for e in sess):
             flags.append("new-activity")
         if fm.get("moved_to") and moved_target_exists(fm["moved_to"]) is False:
             flags.append("moved-target-missing")
         flags = list(dict.fromkeys(flags))
-        new_fm = {k: v for k, v in fm.items() if k not in MACHINE_KEYS}
-        new_fm.update(pr_summary=summary, flags=flags, checked=now_iso())
-        write_doc(ws["path"], new_fm, ws["body"])
+        # Re-read just before writing: a save may have changed the file during the PR checks above.
+        cur_fm, cur_body, problems = read_doc(ws["path"])
+        if problems:
+            print(f"warning: not updating {ws['id']}: header lines ws.py cannot parse: {problems[:3]}", file=sys.stderr)
+        else:
+            new_fm = {k: v for k, v in cur_fm.items() if k not in MACHINE_KEYS}
+            new_fm.update(pr_summary=summary, flags=flags, checked=now_iso())
+            write_doc(ws["path"], new_fm, cur_body)
         rows.append((ws, fm, status, flags, summary, idle))
 
     lines = ["# Workstreams index", "",

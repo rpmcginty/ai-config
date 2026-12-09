@@ -46,6 +46,8 @@ Header fields you maintain:
 - `moved_to`: set when the handoff has moved into a repo, as `repo:path/in/repo`; the vault file then shrinks to a short pointer.
 
 `pr_summary`, `flags` and `checked` are written by `ws.py index`; never edit them by hand.
+Keep the header to one `key: value` per line, with lists either as `[a, b]` or as indented `- item` lines.
+`ws.py index` refuses to rewrite a header with anything else, such as multi-line text, and warns instead.
 
 Body sections: Status, Next steps (as `- [ ]` checkboxes), Decisions, Pointers and Sessions.
 Rewrite sections in place to say what is true now; do not append a running log.
@@ -122,8 +124,10 @@ The agent runs with `--permission-mode dontAsk` and a short tool list, so anythi
 
 The nightly job asks for this on the merge host; you can also run it by hand there.
 
-1. For each digest file given (or from `ws.py pending`), read it.
-2. For each workstream section, do a save into that handoff using the digest's facts: outcome lines, final reply excerpts, branches and PRs.
+1. Read every digest file given (or from `ws.py pending`) before editing anything; they are listed oldest first.
+2. For each workstream, gather its sections from all the digests and fold them into that handoff in one save, oldest session first, so newer outcomes replace older ones.
+Compare sessions against the handoff's `updated` value from before this merge, and set `updated` once at the end; setting it per digest would make the later digests look stale.
+Use the digests' facts: outcome lines, final reply excerpts, branches and PRs.
 Digests are the only record of other hosts' sessions, so do not try to open those transcripts.
 Do not add branches whose names mark them as scratch or temporary work.
 3. Leave the "unassigned" section alone; those sessions show up in `hosts/<host>/sessions.md` for the person to sort.
