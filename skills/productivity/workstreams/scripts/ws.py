@@ -18,7 +18,7 @@ Run with `python3 -I ws.py <command>`. Commands:
   mark-merged PATH...       record digests as merged
   index                     check PRs, refresh flags in each handoff's header, rewrite INDEX.md
 """
-import argparse, datetime, glob, json, os, re, socket, subprocess, sys
+import argparse, datetime, glob, json, os, re, socket, subprocess, sys, tempfile
 
 HOME = os.path.expanduser("~")
 DEFAULT_THREADS = os.path.join(
@@ -32,6 +32,10 @@ STALE_DAYS = 14
 RESERVED = {"hosts", "templates"}
 UUID_RE = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")
 PREFIX_RE = re.compile(r"`([0-9a-f]{8})`")  # an 8-character session id prefix written in backticks
+# A Sessions-list entry: `<id or 8-char prefix>` (<host>, <last active time folded in>)
+FOLDED_RE = re.compile(r"`([0-9a-f]{8}(?:-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?)`\s*\(\s*[^,()]+,\s*"
+                       r"(\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?)?)\s*\)")
+RESUME_GRACE = datetime.timedelta(minutes=30)  # covers the tail of the session that did the save
 STATUS_RE = re.compile(r"^(result|needs input|failed):\s*(.*)", re.I | re.M)
 SHARED_BRANCH = re.compile(r"^(main|master|develop|HEAD|release/.*|worktree-.*)$")
 WT_RE = re.compile(r"^(.*?)/\.claude/worktrees/([^/]+)")
@@ -85,12 +89,14 @@ def parse_value(v):
     v = v.strip()
     if v.startswith("[") and v.endswith("]"):
         inner = v[1:-1].strip()
-        return [parse_value(x) for x in re.findall(r'"(?:[^"\\]|\\.)*"|[^,]+', inner)] if inner else []
+        return [parse_value(x) for x in re.findall(r'"(?:[^"\\]|\\.)*"|\'(?:[^\']|\'\')*\'|[^,]+', inner)] if inner else []
     if len(v) >= 2 and v[0] == v[-1] == '"':
         try:
             return json.loads(v)
         except Exception:
             return v[1:-1]
+    if len(v) >= 2 and v[0] == v[-1] == "'":
+        return v[1:-1].replace("''", "'")  # YAML single quotes escape ' as ''
     return v
 
 
@@ -98,7 +104,7 @@ def format_value(v):
     if isinstance(v, list):
         return "[" + ", ".join(format_value(x) for x in v) + "]"
     v = "" if v is None else str(v)
-    if v == "" or re.search(r"[:#\[\],\"]|^\s|\s$|^[-?!&*|>'%@`]", v):
+    if v == "" or re.search(r"[:#\[\],\"']|^\s|\s$|^[-?!&*|>%@`]", v):
         return json.dumps(v) if v else '""'
     return v
 
@@ -133,10 +139,7 @@ def read_doc(path):
 
 def write_doc(path, fm, body):
     head = "\n".join(f"{k}: {format_value(v)}" for k, v in fm.items())
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(f"---\n{head}\n---\n{body}")
-    os.replace(tmp, path)
+    write_text(path, f"---\n{head}\n---\n{body}")
 
 
 def as_list(v):
@@ -156,6 +159,7 @@ def workstreams(root):
             continue
         out.append(dict(id=f"{area}/{os.path.basename(path)[:-3]}", path=path, fm=fm, body=body, problems=problems,
                         sessions=set(UUID_RE.findall(body)) | set(PREFIX_RE.findall(body)),
+                        folded=dict(FOLDED_RE.findall(body)),
                         repos=[r.lower() for r in as_list(fm.get("repos"))],
                         branches=as_list(fm.get("branches")), prs=as_list(fm.get("prs"))))
     return out
@@ -315,7 +319,7 @@ def scan_sessions(root, me):
     entries = []
     for p in session_files():
         sid = os.path.basename(p)[:-6]
-        mtime = int(os.path.getmtime(p))
+        mtime = os.stat(p).st_mtime_ns
         e = cache.get(sid)
         if not e or e.get("mtime") != mtime:
             s = parse_session(p)
@@ -348,6 +352,28 @@ def scan_sessions(root, me):
 
 # ---------- small helpers ----------
 
+def to_dt(ts):
+    """Parse an ISO timestamp or date as UTC; None if it cannot be parsed."""
+    try:
+        return datetime.datetime.fromisoformat(ts.rstrip("Z")).replace(tzinfo=datetime.timezone.utc)
+    except (ValueError, AttributeError):
+        return None
+
+
+def has_new_activity(e, ws, updated):
+    """True when a session has activity that the handoff has not folded in yet."""
+    end = e.get("end") or ""
+    if e.get("matched_by") != "listed":
+        return end[:10] >= updated[:10]  # `updated` is a date, so same-day sessions count
+    folded = ws["folded"].get(e["id"]) or ws["folded"].get(e["id"][:8])
+    if not folded:
+        return end[:10] > updated[:10]  # listed without a time: only later days count
+    if "T" not in folded:
+        return end[:10] > folded
+    end_dt, folded_dt = to_dt(end), to_dt(folded)
+    return bool(end_dt and folded_dt and end_dt > folded_dt + RESUME_GRACE)
+
+
 def now_iso():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -363,10 +389,18 @@ def cell(t, n=90):
 
 
 def write_text(path, text):
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, path)
+    """Write atomically through a uniquely named temporary file, so parallel writers never share one."""
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", prefix="." + os.path.basename(path) + ".",
+                               suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
 
 
 def write_json(path, data):
@@ -422,6 +456,8 @@ def cmd_new(a):
     root = need_root()
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*", a.id):
         sys.exit("workstream id must look like area/slug (lowercase letters, digits and dashes)")
+    if a.id.split("/")[0] in RESERVED:
+        sys.exit(f"'{a.id.split('/')[0]}' is reserved for ws.py's own files; pick another area")
     path = os.path.join(root, a.id + ".md")
     if os.path.exists(path):
         sys.exit(f"already exists: {path}")
@@ -472,7 +508,7 @@ def cmd_summarize(a):
         files = [f for f in s["files"] if not f.startswith(claude_dir + "/")]
         files_txt = ", ".join(f.replace(HOME, "~") for f in files[:15]) + (f" and {len(files) - 15} more" if len(files) > 15 else "")
         print(f"## {d['title']}\n")
-        print(f"- session: `{d['id']}` on {host()}, last active {(d['end'] or '')[:16]}")
+        print(f"- session: `{d['id']}` on {host()}, last active {(d['end'] or '')[:16]}Z")
         print(f"- started in: `{d['start_dir']}`  repo: {d['repo_full'] or 'unknown'}")
         print(f"- branches: {', '.join(d['owned_branches']) or 'none of its own'}")
         print(f"- PRs mentioned: {', '.join(d['pr_refs']) or 'none'}")
@@ -511,7 +547,7 @@ def cmd_digest(a):
             lines += [f"## {ws}", ""]
             for e in groups[ws]:
                 lines += [f"### {e['title']}", "",
-                          f"- session: `{e['id']}`, last active {(e['end'] or '')[:16]}, {e['prompts']} prompts",
+                          f"- session: `{e['id']}`, last active {(e['end'] or '')[:16]}Z, {e['prompts']} prompts",
                           f"- repo: {e['repo_full'] or 'unknown'}; branches: {', '.join(e['owned_branches']) or 'none of its own'}"]
                 if e["pr_refs"]:
                     lines.append(f"- PRs mentioned: {', '.join(e['pr_refs'])}")
@@ -597,6 +633,8 @@ def cmd_index(a):
         except Exception:
             pass
     wss = workstreams(root)
+    for e in all_sessions:  # other hosts' cached assignments may predate the current handoffs
+        e["workstream"], e["candidates"], e["matched_by"] = assign(e, wss)
     by_ws = {}
     for e in all_sessions:
         if e.get("workstream"):
@@ -632,9 +670,7 @@ def cmd_index(a):
         if status != "done" and sess and sess[-1].get("waiting"):
             flags.append("needs-input")
         updated = str(fm.get("updated", ""))
-        # `updated` is a date, so same-day sessions count too; sessions a save already listed never do.
-        if status != "done" and any((e.get("end") or "")[:10] >= updated[:10] and e.get("matched_by") != "listed"
-                                    for e in sess):
+        if status != "done" and any(has_new_activity(e, ws, updated) for e in sess):
             flags.append("new-activity")
         if fm.get("moved_to") and moved_target_exists(fm["moved_to"]) is False:
             flags.append("moved-target-missing")

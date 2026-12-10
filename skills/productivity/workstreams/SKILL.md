@@ -77,7 +77,10 @@ Use when asked to save, update the handoff, or "save this to <workstream>", with
 For more than three sessions, have a subagent read the summaries and return only conclusions, if your environment supports subagents.
 3. Rewrite Status, Next steps and Decisions to reflect what is now true.
 If the handoff's `updated` date is newer than a session you are folding in, keep the handoff's text and only add facts the session adds.
-4. Add each session to the Sessions list as `` `<id>` (<host>, <date>): <one line> ``, and add any new branches or PRs to the header.
+4. Add or update each session in the Sessions list as `` `<id>` (<host>, <last active>): <one line> ``, and add any new branches or PRs to the header.
+Copy `<last active>` exactly as `summarize` or the digest prints it, such as `2026-12-08T22:46Z`.
+`ws.py index` compares it with the session's latest activity, so a session resumed more than 30 minutes after its last save is flagged again.
+When folding in a resumed session, update its existing line rather than adding a second one.
 5. Set `updated` and `host`, then run `ws.py index`.
 6. Report the id, which sections changed, and what you added. No confirmation is needed before writing.
 
@@ -106,7 +109,8 @@ When asked what is open, run `ws.py index` and answer from `INDEX.md` rather tha
 
 Once per host:
 
-1. Make sure the skill is linked: draft skills need `bin/sync --include-drafts` in the ai-config repo.
+1. Make sure the skill is in the ai-config checkout that `bin/sync` registered (`~/.config/ai-config/home`): the launchd job runs it from there.
+The `~/.claude/skills` link is not enough while the skill is a draft, because the daily `bin/sync` removes links to draft skills.
 2. Run `ws.py init` (add `--merge-host <host>` on the first host to name the always-on host that merges).
 3. Run `scripts/install-launchd.sh` (`--hour` and `--minute` change the default 23:00 weekday schedule).
 4. For a sign-in that lasts, have the person run `claude setup-token` and store the result in the keychain with `security add-generic-password -a "$USER" -s workstreams-claude-token -w '<token>'`.

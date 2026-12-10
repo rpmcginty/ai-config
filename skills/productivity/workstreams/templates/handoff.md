@@ -29,4 +29,4 @@ What is true right now, in a few sentences.
 
 ## Sessions
 
-- `<session id>` (<host>, <date>): what it did.
+- `<session id>` (<host>, <last active, e.g. 2026-12-08T22:46Z>): what it did.

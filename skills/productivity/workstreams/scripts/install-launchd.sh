@@ -29,12 +29,17 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-# Point launchd at the synced skill link, not wherever this script was run from (a worktree can vanish).
-NIGHTLY="$HOME/.claude/skills/workstreams/scripts/nightly.sh"
-if [[ ! -e "$NIGHTLY" ]]; then
-    NIGHTLY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/nightly.sh"
-    echo "warning: $HOME/.claude/skills/workstreams is not linked yet (draft skills need bin/sync --include-drafts);" >&2
-    echo "         using $NIGHTLY instead" >&2
+# Point launchd at this skill inside the registered ai-config checkout. Not the ~/.claude/skills link:
+# the daily `bin/sync` removes links to draft skills. Not this script's own folder either: a worktree can vanish.
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+REPO_HOME="${AI_CONFIG_HOME:-$(head -1 "${XDG_CONFIG_HOME:-$HOME/.config}/ai-config/home" 2>/dev/null || true)}"
+TOP="$(git -C "$SELF_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
+[[ -n "$REPO_HOME" && -n "$TOP" ]] || { echo "cannot find the ai-config checkout; run its bin/sync once, or set AI_CONFIG_HOME" >&2; exit 1; }
+NIGHTLY="$REPO_HOME/${SELF_DIR#"$TOP"/}/nightly.sh"
+if [[ ! -f "$NIGHTLY" ]]; then
+    echo "not found: $NIGHTLY" >&2
+    echo "The skill is not in the registered checkout ($REPO_HOME) yet: merge it, or check out its branch there." >&2
+    exit 1
 fi
 
 CLAUDE_BIN="$(command -v claude || true)"
