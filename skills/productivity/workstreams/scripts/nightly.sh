@@ -27,8 +27,10 @@ if [[ -n "$pending" ]]; then
     cd "$threads" || exit 1
     echo "merging: $(echo "$pending" | wc -l | tr -d ' ') digest(s)"
     # The agent only reads and edits files; this script records the merges it reports.
-    out=$("${CLAUDE_BIN:-claude}" -p "Read $SKILL_DIR/SKILL.md and do its \"Merge digests\" operation for these digest files:
-$pending" \
+    out=$("${CLAUDE_BIN:-claude}" -p "This is the unattended nightly run on the merge host. You have no shell, and nobody will read a request for permissions or commands: this script records the merges from your MERGED lines and runs \`ws.py index\` itself.
+Read $SKILL_DIR/SKILL.md and do its \"Merge digests\" operation for these digest files:
+$pending
+Reply with a short summary of what you changed, then the MERGED lines." \
         --add-dir "$SKILL_DIR" \
         --permission-mode dontAsk \
         --allowedTools Read Edit Write Glob Grep) || echo "merge agent exited with an error"

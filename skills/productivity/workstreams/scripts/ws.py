@@ -630,8 +630,8 @@ def cmd_index(a):
     for p in glob.glob(os.path.join(glob.escape(root), "hosts", "*", "sessions.json")):
         try:
             all_sessions += json.load(open(p))
-        except Exception:
-            pass
+        except Exception as e:  # often iCloud still syncing another host's file; the next run picks it up
+            print(f"warning: skipped {os.path.relpath(p, root)}: {e}", file=sys.stderr)
     wss = workstreams(root)
     for e in all_sessions:  # other hosts' cached assignments may predate the current handoffs
         e["workstream"], e["candidates"], e["matched_by"] = assign(e, wss)
