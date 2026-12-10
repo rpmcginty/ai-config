@@ -2,7 +2,7 @@
 name: workstreams
 description: Read or update the durable handoff for an ongoing workstream. Use when continuing, picking up, saving or wrapping up multi-session work, or when asked what is still open or to refresh the workstream dashboard.
 argument-hint: "save to <workstream> | refresh [area or workstream] | dashboard | setup nightly"
-status: draft
+status: stable
 ---
 
 # Workstreams
@@ -110,7 +110,7 @@ When asked what is open, run `ws.py index` and answer from `INDEX.md` rather tha
 Once per host:
 
 1. Make sure the skill is in the ai-config checkout that `bin/sync` registered (`~/.config/ai-config/home`): the launchd job runs it from there.
-The `~/.claude/skills` link is not enough while the skill is a draft, because the daily `bin/sync` removes links to draft skills.
+The job does not run through the `~/.claude/skills` link, because `bin/sync` removes that link if the skill is ever set back to draft or deprecated.
 2. Run `ws.py init` (add `--merge-host <host>` on the first host to name the always-on host that merges).
 3. Run `scripts/install-launchd.sh` (`--hour` and `--minute` change the default 23:00 weekday schedule).
 4. For a sign-in that lasts, have the person run `claude setup-token` and store the result in the keychain with `security add-generic-password -a "$USER" -s workstreams-claude-token -w '<token>'`.

@@ -30,7 +30,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 # Point launchd at this skill inside the registered ai-config checkout. Not the ~/.claude/skills link:
-# the daily `bin/sync` removes links to draft skills. Not this script's own folder either: a worktree can vanish.
+# `bin/sync` removes it if the skill is set back to draft or deprecated. Not this script's own folder either:
+# a worktree can vanish.
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_HOME="${AI_CONFIG_HOME:-$(head -1 "${XDG_CONFIG_HOME:-$HOME/.config}/ai-config/home" 2>/dev/null || true)}"
 TOP="$(git -C "$SELF_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
