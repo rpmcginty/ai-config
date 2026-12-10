@@ -112,7 +112,8 @@ Once per host:
 1. Make sure the skill is in the ai-config checkout that `bin/sync` registered (`~/.config/ai-config/home`): the launchd job runs it from there.
 The job does not run through the `~/.claude/skills` link, because `bin/sync` removes that link if the skill is ever set back to draft or deprecated.
 2. Run `ws.py init` (add `--merge-host <host>` on the first host to name the always-on host that merges).
-3. Run `scripts/install-launchd.sh` (`--hour` and `--minute` change the default 23:00 weekday schedule).
+3. Run `scripts/install-launchd.sh`. The default is weekdays at 23:00, or 23:30 on the merge host so iCloud can bring over the other hosts' files first; `--hour` and `--minute` override it.
+Run `init` before this step, so the installer knows which host merges.
 4. For a sign-in that lasts, have the person run `claude setup-token` and store the result in the keychain with `security add-generic-password -a "$USER" -s workstreams-claude-token -w '<token>'`.
 `nightly.sh` reads it from there; never write the token into the plist or any file.
 5. Test with `launchctl kickstart gui/$(id -u)/local.workstreams.nightly` and read `~/Library/Logs/workstreams-nightly.log`.

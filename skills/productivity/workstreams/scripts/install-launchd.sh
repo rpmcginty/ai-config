@@ -2,6 +2,7 @@
 # Install (or remove) the weeknight launchd job for the workstreams skill on this Mac.
 # Usage: install-launchd.sh [--hour 23] [--minute 0] [--dry-run] | --uninstall
 # --dry-run prints the plist instead of installing it.
+# The merge host defaults to 23:30 instead of 23:00, so iCloud has time to bring over the other hosts' files.
 # launchd jobs do not inherit your shell's environment, so any of these that are set now are written
 # into the job: AGENT_THREADS_HOME, AGENT_THREADS_HOST, CLAUDE_CONFIG_DIR, XDG_CONFIG_HOME.
 set -euo pipefail
@@ -10,7 +11,7 @@ LABEL=local.workstreams.nightly
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG="$HOME/Library/Logs/workstreams-nightly.log"
 HOUR=23
-MINUTE=0
+MINUTE=
 DRY_RUN=0
 
 xml() { local s=$1; s=${s//&/&amp;}; s=${s//</&lt;}; s=${s//>/&gt;}; printf '%s' "$s"; }
@@ -47,6 +48,14 @@ CLAUDE_BIN="$(command -v claude || true)"
 [[ -n "$CLAUDE_BIN" ]] || { echo "claude not found on PATH" >&2; exit 1; }
 PATH_FOR_JOB="$(dirname "$CLAUDE_BIN"):$(dirname "$(command -v gh || echo /opt/homebrew/bin/gh)"):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 
+if [[ -z "$MINUTE" ]]; then
+    ws_py="$(dirname "$NIGHTLY")/ws.py"
+    if [[ "$(python3 -I "$ws_py" host)" == "$(python3 -I "$ws_py" merge-host 2>/dev/null)" ]]; then
+        MINUTE=30
+    else
+        MINUTE=0
+    fi
+fi
 [[ "$HOUR" =~ ^[0-9]+$ && "$MINUTE" =~ ^[0-9]+$ ]] || { echo "--hour and --minute must be numbers" >&2; exit 2; }
 
 days=""
