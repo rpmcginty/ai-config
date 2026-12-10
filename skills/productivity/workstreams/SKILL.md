@@ -138,6 +138,8 @@ Do not add branches whose names mark them as scratch or temporary work.
 4. Do not change any `status`, create workstreams, or edit anything under `hosts/`.
 5. Finish your reply with one line per digest whose workstream sections you fully merged, exactly `MERGED: <digest path as given>`.
 In the nightly run you have no shell, so `nightly.sh` reads those lines and records the merges and reruns `ws.py index` itself.
+Do not ask for permissions or tell the reader to run commands there; the log is read later, by someone who did not start the run.
+A digest whose sessions are all unassigned still counts as fully merged.
 When running this by hand with a shell, run `ws.py mark-merged <digest files>` and `ws.py index` instead.
 
 ## Failure modes
