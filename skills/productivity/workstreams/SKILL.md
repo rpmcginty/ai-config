@@ -39,14 +39,16 @@ Start new ones with `ws.py new <area>/<slug> --title "..." --repo <repo> --branc
 
 Header fields you maintain:
 
-- `title`, and `status`: `open`, `parked` or `done`. Only the person changes `status` to `done` or `parked`; you may propose it.
+- `title`, and `status`: `proposed`, `open`, `parked`, `done` or `dismissed` (see Lifecycle below). Only the person changes `status`; you may propose a change.
 - `repos`: GitHub repo names without the owner, such as `harmony`. Matching uses these, so a renamed local folder still matches.
 - `branches` and `prs`: branches this workstream owns, and PRs as `owner/repo#number`.
 - `jira`, `next` (one line for the dashboard), `updated` (today's date when you change the file) and `host` (`ws.py host`).
 - `moved_to`: set when the handoff has moved into a repo, as `repo:path/in/repo`; the vault file then shrinks to a short pointer.
+Keep `branches` and `prs` in the pointer: they still claim matching sessions, so those are not proposed again.
 
-`pr_summary`, `flags` and `checked` are written by `ws.py index`; never edit them by hand.
-Keep the header to one `key: value` per line, with lists either as `[a, b]` or as indented `- item` lines.
+`pr_summary` and `flags` are written by `ws.py index`; never edit them by hand.
+`index` rewrites only those two lines, and only when their values change, leaving every other line as it was.
+Keep the header to one `key: value` per line, with lists either as `[a, b]` or as indented `- item` lines; `#` comment lines are fine.
 `ws.py index` refuses to rewrite a header with anything else, such as multi-line text, and warns instead.
 
 Body sections: Status, Next steps (as `- [ ]` checkboxes), Decisions, Pointers and Sessions.
@@ -55,10 +57,37 @@ History belongs in git, PRs and tickets, so link to them instead of copying them
 Keep the file short enough to read in one pass, roughly under 150 lines.
 Never write secrets, tokens or credentials into a handoff.
 
+## Lifecycle
+
+- `proposed`: created by `ws.py propose` in the nightly run from recent sessions that no handoff claims, and waiting for the person to triage it.
+It still matches new sessions on its branches or PRs, so evidence keeps collecting, and it gets flags like an open handoff.
+No handoff, whatever its status, claims a session by repo alone, so unrelated work in the same repo stays unassigned and can be proposed on its own.
+- `open`: accepted, ongoing work.
+- `parked`: paused on purpose.
+- `done`: finished. It matches only the sessions it lists and their forks.
+- `dismissed`: rejected by the person. It matches only the sessions it lists and their forks, so those are never proposed again, and it gets no flags.
+
+Whatever the status, a fork or resumed copy of a session listed in a handoff belongs to that handoff.
+Only the Sessions section counts as listing a session; an id quoted in Status or Evidence does not.
+`INDEX.md` lists it last, and the dashboard leaves it out.
+
+Automation only ever creates `proposed` handoffs.
+Only the person moves a handoff out of `proposed`: to `open` to accept it, or to `dismissed` to reject it.
+Neither you nor the nightly agent sets `open`, `done` or `dismissed`; you may suggest it.
+When the person accepts one, they may also rename the file or merge it into an existing handoff; the suggested id is only a starting point.
+
+`ws.py proposals [--days 14] [--json]` lists what `propose` would create, without writing anything but this host's session cache.
+It groups unassigned sessions active in the last 14 days that are forks or resumed copies of one session, share a repo and branch, or mention the same PR.
+A session that mentions more than three PRs does not group by PR, because it is usually a list or a review of many.
+A group is proposed when it has at least two sessions, or when one of its PRs is still open.
+`ws.py propose [--days 14]` creates a `proposed` handoff for each group, with a Sessions list and an Evidence section, and prints the new paths.
+Only the merge host runs it.
+
 ## Finding the right workstream
 
 1. If the person names one, even loosely ("ocs cost per library"), compare the phrase with the ids and titles from `ws.py list` and pick the one that means the same thing.
-2. Otherwise run `ws.py match` in the working folder; it matches by repo, then by branch.
+2. Otherwise run `ws.py match` in the working folder; it matches by PR or branch.
+When it returns no match but candidates from the same repo, a single candidate is a likely fit: name it in your reply as the one you are using, so the person can correct you.
 3. If two or more fit about equally, ask one question that names them.
 If none fits, ask once whether to create `<area>/<slug>`, suggesting a name.
 4. Always start your reply about it with the resolved id, for example "Saved to `ocs/cost-per-library`", so a wrong match is obvious.
@@ -88,21 +117,24 @@ When folding in a resumed session, update its existing line rather than adding a
 
 Use for "refresh", "refresh <area>" or "refresh <workstream>".
 
-1. Run `ws.py index`. It rescans this host's sessions, checks every listed PR with `gh`, rewrites each handoff's `pr_summary`, `flags` and `checked`, and regenerates `INDEX.md`.
+1. Run `ws.py index`. It rescans this host's sessions, checks every listed PR with `gh`, updates each handoff's `pr_summary` and `flags` where they changed, and regenerates `INDEX.md`.
 2. Look only at workstreams in scope that came back flagged:
    - `new-activity`: sessions after `updated` that are not listed yet. Do a save with them, using `hosts/<host>/sessions.json` to find them on this host. Sessions from other hosts can only be folded in through their digests.
    - `needs-input`: the latest session ended waiting on the person. Put the open question first in Next steps.
    - `changes-requested` or `approved-not-merged`: make that PR the first next step.
    - `prs-all-merged` or `stale`: propose `done` or `parked` to the person; do not change `status` yourself.
+   For a `proposed` handoff, remind the person to accept or dismiss it instead.
    - `moved-target-missing`: say so; the moved handoff may have been deleted or renamed in its repo.
 3. When refreshing everything, give each flagged workstream to its own subagent if available, and leave unflagged ones untouched.
-4. End with a short list: what changed, what you propose closing, and how many sessions are unassigned per host (from `INDEX.md`).
+4. End with a short list: what changed, what you propose closing, how many handoffs wait in `proposed`, and how many sessions are unassigned per host (from `INDEX.md`).
 
 ## Operation: dashboard
 
 `ws.py init` creates `DASHBOARD.md` from `templates/DASHBOARD.md`, with queries pointed at the threads folder's path inside the vault.
 It needs the Dataview and Tasks plugins in Obsidian.
-The status, idle days and next steps are always live; the PR and flag columns are as fresh as the last `ws.py index`.
+The status, idle days and next steps are always live; the PR and flag columns are as fresh as the last `ws.py index`, whose time is at the top of `INDEX.md`.
+Proposed handoffs have their own section right after "Needs you"; dismissed ones are left out.
+`init` never overwrites `DASHBOARD.md`, so to pick up a newer template the person deletes it and runs `ws.py init` again.
 When asked what is open, run `ws.py index` and answer from `INDEX.md` rather than opening every handoff.
 
 ## Operation: setup nightly
@@ -112,6 +144,8 @@ Once per host:
 1. Make sure the skill is in the ai-config checkout that `bin/sync` registered (`~/.config/ai-config/home`): the launchd job runs it from there.
 The job does not run through the `~/.claude/skills` link, because `bin/sync` removes that link if the skill is ever set back to draft or deprecated.
 2. Run `ws.py init` (add `--merge-host <host>` on the first host to name the always-on host that merges).
+On a later host, `init` refuses to run while `.workstreams.conf` has not synced yet; wait for iCloud rather than passing `--merge-host` with a new name.
+`init` also records which machine owns `hosts/<host>/`. If two Macs share a host name, `ws.py` refuses to run on the second one; set `AGENT_THREADS_HOST` there to a different name.
 3. Run `scripts/install-launchd.sh`. The default is weekdays at 23:00, or 23:30 on the merge host so iCloud can bring over the other hosts' files first; `--hour` and `--minute` override it.
 Run `init` before this step, so the installer knows which host merges.
 4. For a sign-in that lasts, have the person run `claude setup-token` and store the result in the keychain with `security add-generic-password -a "$USER" -s workstreams-claude-token -w '<token>'`.
@@ -122,8 +156,11 @@ If the log shows permission errors on the threads folder, macOS needs a privacy 
 The threads folder must not be inside `~/.claude`: Claude Code protects that folder, so the unattended agent cannot edit handoffs there.
 
 Each weeknight `scripts/nightly.sh` writes this host's digest of sessions active since its last run.
-On the merge host it then starts a headless agent, only if digests are waiting, and finally runs `ws.py index`.
-The agent runs with `--permission-mode dontAsk` and a short tool list, so anything else is refused rather than waiting for approval.
+On the merge host it then starts a headless agent, only if digests are waiting.
+Next it runs `ws.py propose`, then starts the agent once more to do "Fill proposals" on every proposed handoff whose `next` is still empty (`ws.py unfilled`), so a fill that failed one night is retried the next.
+Finally it runs `ws.py index`.
+Each agent runs with `--permission-mode dontAsk` and can read files and edit existing handoffs, nothing else: no shell, no new files, nothing under `hosts/` and nothing in this skill's folder.
+Anything else is refused rather than waiting for approval.
 
 ## Operation: merge digests
 
@@ -135,7 +172,8 @@ Compare sessions against the handoff's `updated` value from before this merge, a
 Use the digests' facts: outcome lines, final reply excerpts, branches and PRs.
 Digests are the only record of other hosts' sessions, so do not try to open those transcripts.
 Do not add branches whose names mark them as scratch or temporary work.
-3. Leave the "unassigned" section alone; those sessions show up in `hosts/<host>/sessions.md` for the person to sort.
+For a handoff with `moved_to`, leave the vault pointer as it is; its work is tracked in the repo.
+3. Leave the "unassigned" section alone; those sessions show up in `hosts/<host>/sessions.md` for the person to sort, and `ws.py propose` turns related ones into proposed handoffs.
 4. Do not change any `status`, create workstreams, or edit anything under `hosts/`.
 5. Finish your reply with one line per digest whose workstream sections you fully merged, exactly `MERGED: <digest path as given>`.
 In the nightly run you have no shell, so `nightly.sh` reads those lines and records the merges and reruns `ws.py index` itself.
@@ -143,8 +181,23 @@ Do not ask for permissions or tell the reader to run commands there; the log is 
 A digest whose sessions are all unassigned still counts as fully merged.
 When running this by hand with a shell, run `ws.py mark-merged <digest files>` and `ws.py index` instead.
 
+## Operation: fill proposals
+
+The nightly job asks for this on the merge host for every `proposed` handoff whose `next` is empty; you can also run it by hand on any `proposed` handoff.
+
+1. Read each handoff given, including its Evidence section, before editing it.
+2. Rewrite Status, Next steps and Decisions from the Evidence: what the sessions worked on, where they stopped, and what is still open.
+Always set `next`, to the first next step or, if the Evidence names none, to `Decide whether to keep this`; an empty `next` makes the nightly run ask again.
+Leave a section's template text in place if the Evidence says nothing about it.
+3. Keep `status: proposed`; only the person accepts or dismisses a proposal.
+4. Delete nothing else: keep the Sessions list, the Evidence section and the header lists as they are.
+Do not create, rename or delete files, or edit anything under `hosts/`.
+5. The Evidence is the only record you need; do not try to open transcripts.
+In the nightly run you have no shell, and nobody reads a request for permissions; `nightly.sh` runs `ws.py index` afterwards.
+Reply with one line per handoff saying what it seems to be about.
+
 ## Failure modes
 
 - `gh` not signed in: PR columns show `?`. Say so rather than guessing states.
 - Two hosts editing the same handoff at once can make iCloud keep a conflict copy. Only the merge host writes handoffs unattended for this reason.
-- `ws.py match` only knows recorded branches; a brand-new branch matches by repo alone, which may be ambiguous.
+- Matching only knows recorded branches and PRs; a session on a brand-new branch stays unassigned until a save adds the branch to a handoff, and `match` lists the repo's handoffs as candidates.
